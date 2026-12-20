@@ -167,8 +167,13 @@ func (b *telegramBridge) pollLoop() {
 		}
 		backoff = time.Second
 		for _, u := range updates {
-			if u.Message != nil {
+			switch {
+			case u.Message != nil:
 				b.handle(u.Message)
+			case u.EditedMessage != nil:
+				b.handleEdit(u.EditedMessage)
+			case u.MessageReaction != nil:
+				b.handleReaction(u.MessageReaction)
 			}
 			b.mu.Lock()
 			b.state.Offset = u.UpdateID + 1
@@ -251,6 +256,47 @@ func (b *telegramBridge) handle(m *telegram.Message) {
 	// without them) changes nothing.
 	if err := b.api.React(b.ctx, m.Chat.ID, m.MessageID, "👀"); err != nil {
 		log.Debug().Err(err).Msg("telegram_react_failed")
+	}
+}
+
+// handleEdit passes an edited message on as an edit; commands are not run again.
+func (b *telegramBridge) handleEdit(m *telegram.Message) {
+	if m.From == nil || m.From.IsBot || !b.cfg.Allowed(m.From.ID) {
+		return
+	}
+	text := strings.TrimSpace(m.Text)
+	if text == "" {
+		text = strings.TrimSpace(m.Caption)
+	}
+	if text == "" {
+		return
+	}
+	if ctx := replyContext(m); ctx != "" {
+		text = ctx + "\n" + text
+	}
+	b.remember(m.Chat.ID)
+	if _, err := b.store.Post(chat.FromUser, "(edited a message, it now says) "+text, "telegram", ""); err != nil {
+		log.Debug().Err(err).Msg("telegram_edit_not_posted")
+	}
+}
+
+// handleReaction tells the agent about a reaction the user put on (or took
+// off) a message: a 👍 on an answer is feedback too.
+func (b *telegramBridge) handleReaction(r *telegram.ReactionUpdated) {
+	if r.User == nil || r.User.IsBot || !b.cfg.Allowed(r.User.ID) {
+		return
+	}
+	var text string
+	if added := telegram.Emojis(r.NewReaction); added != "" {
+		text = fmt.Sprintf("[reacted %s to Telegram message %d]", added, r.MessageID)
+	} else if removed := telegram.Emojis(r.OldReaction); removed != "" {
+		text = fmt.Sprintf("[removed their %s reaction from Telegram message %d]", removed, r.MessageID)
+	} else {
+		return
+	}
+	b.remember(r.Chat.ID)
+	if _, err := b.store.Post(chat.FromUser, text, "telegram", ""); err != nil {
+		log.Debug().Err(err).Msg("telegram_reaction_not_posted")
 	}
 }
 

@@ -295,3 +295,38 @@ func TestTheBuiltInAgentAnswersTheChatWithThisServersTools(t *testing.T) {
 		t.Errorf("/new called the model (%d calls) or kept %d turns", model.calls-before, srv.agent.Turns())
 	}
 }
+
+func TestTelegramPassesOnTheUsersReactionsAndEdits(t *testing.T) {
+	srv, _ := chatServer(t)
+	api := &fakeTelegram{}
+	b := newTelegramBridge(api, config.TelegramConfig{Token: "x:y", AllowedUsers: []int64{42}}, srv.chat.store, srv.cfg.StateDir)
+	b.ctx = context.Background()
+
+	thumbs := []telegram.Reaction{{Type: "emoji", Emoji: "👍"}}
+	b.handleReaction(&telegram.ReactionUpdated{Chat: telegram.Chat{ID: 4200}, MessageID: 8, User: &telegram.User{ID: 42}, NewReaction: thumbs})
+	b.handleReaction(&telegram.ReactionUpdated{Chat: telegram.Chat{ID: 4200}, MessageID: 8, User: &telegram.User{ID: 42}, OldReaction: thumbs})
+	b.handleReaction(&telegram.ReactionUpdated{Chat: telegram.Chat{ID: 700}, MessageID: 8, User: &telegram.User{ID: 7}, NewReaction: thumbs})
+	edit := textMessage(42, 4200, "/status")
+	b.handleEdit(edit)
+
+	msgs, _ := srv.chat.store.After(0, chat.FromUser, 10)
+	want := []string{
+		"[reacted 👍 to Telegram message 8]",
+		"[removed their 👍 reaction from Telegram message 8]",
+		"(edited a message, it now says) /status",
+	}
+	if len(msgs) != len(want) {
+		t.Fatalf("the chat got %d messages: %+v", len(msgs), msgs)
+	}
+	for i, w := range want {
+		if msgs[i].Text != w {
+			t.Errorf("message %d = %q, want %q", i, msgs[i].Text, w)
+		}
+	}
+	if len(api.to(4200)) != 0 || len(api.to(700)) != 0 {
+		t.Errorf("the bridge answered: %v %v", api.to(4200), api.to(700))
+	}
+	if got := telegram.Emojis([]telegram.Reaction{{Type: "emoji", Emoji: "🔥"}, {Type: "paid"}}); got != "🔥⭐" {
+		t.Errorf("Emojis = %q", got)
+	}
+}
