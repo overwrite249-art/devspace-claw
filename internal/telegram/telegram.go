@@ -69,6 +69,16 @@ type Document struct {
 	FileSize int    `json:"file_size"`
 }
 
+// Media is a voice note, audio, video, round video, GIF or sticker: what the
+// bridge needs to say about one.
+type Media struct {
+	FileID   string `json:"file_id"`
+	FileName string `json:"file_name"`
+	Duration int    `json:"duration"`
+	FileSize int    `json:"file_size"`
+	Emoji    string `json:"emoji"`
+}
+
 // Message is an incoming message.
 type Message struct {
 	MessageID int64       `json:"message_id"`
@@ -79,6 +89,14 @@ type Message struct {
 	Caption   string      `json:"caption"`
 	Photo     []PhotoSize `json:"photo"`
 	Document  *Document   `json:"document"`
+	Voice     *Media      `json:"voice"`
+	Audio     *Media      `json:"audio"`
+	Video     *Media      `json:"video"`
+	VideoNote *Media      `json:"video_note"`
+	Animation *Media      `json:"animation"`
+	Sticker   *Media      `json:"sticker"`
+	// ReplyTo is the message this one answers, when it is a reply.
+	ReplyTo *Message `json:"reply_to_message"`
 }
 
 // Update is one event from getUpdates.
@@ -173,6 +191,16 @@ func (c *Client) Send(ctx context.Context, chatID int64, text string) error {
 		}
 	}
 	return nil
+}
+
+// React sets an emoji reaction on a message ("" removes it): the bridge puts
+// 👀 on what it delivered, so the user sees it arrived.
+func (c *Client) React(ctx context.Context, chatID, messageID int64, emoji string) error {
+	reaction := []map[string]string{}
+	if emoji != "" {
+		reaction = append(reaction, map[string]string{"type": "emoji", "emoji": emoji})
+	}
+	return c.call(ctx, "setMessageReaction", map[string]any{"chat_id": chatID, "message_id": messageID, "reaction": reaction}, nil)
 }
 
 // Typing shows "typing…" in a chat for about five seconds.

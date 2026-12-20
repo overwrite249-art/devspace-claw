@@ -23,6 +23,7 @@ import (
 	"mcp_coder/internal/agent"
 	"mcp_coder/internal/config"
 	"mcp_coder/internal/logger"
+	"mcp_coder/internal/memory"
 	"mcp_coder/internal/tools"
 	"mcp_coder/internal/tunnel"
 	"mcp_coder/internal/ui"
@@ -59,6 +60,9 @@ type Server struct {
 	agentCtx  context.Context
 	agentStop context.CancelFunc
 	agentDone chan struct{}
+	// mem is the agent's long-term memory (memory.go), opened on first use.
+	memOnce sync.Once
+	mem     *memory.Store
 	// lan is the chat's LAN listener (TODO #1001); nil until watchLAN,
 	// which Start calls before anything is served.
 	lan *lanChat
@@ -1196,6 +1200,21 @@ func (s *Server) registerTools(server *mcp.Server) {
 		s.todoTool,
 	)
 
+	// memory keeps the agent's long-term notes. See memory.go.
+	addTool(server,
+		&mcp.Tool{
+			Name:        "memory",
+			Description: memoryToolDescription,
+			Annotations: &mcp.ToolAnnotations{
+				ReadOnlyHint:    false,
+				DestructiveHint: boolPtr(false),
+				IdempotentHint:  false,
+				OpenWorldHint:   boolPtr(false),
+			},
+		},
+		s.memoryTool,
+	)
+
 	// engines reports the external binaries this server will use in place of its
 	// own implementations, and why one is missing when it is.
 	// The engine-backed analysis tools follow the same rule as grep, glob and
@@ -1316,7 +1335,7 @@ func (s *Server) serverInstructions() string {
 
 	return "Be concise and to the point in every message.\n" +
 		"You are the only agent on this server. The user reaches you through the chat (page, terminal or Telegram); their messages arrive on tool replies and outrank your plan: answer with chat say.\n" +
-		"What survives a lost session: these instructions and the TODO list with its notes. Keep every user request on the todo list and its note current (decision, commit, next step).\n" +
+		"What survives a lost session: these instructions, the TODO list with its notes, and memory. Keep every user request on the todo list and its note current (decision, commit, next step); read memory first, and save to it what is worth knowing next time.\n" +
 		"Start with list_roots, then open_workspace; " + agentsMd + "." + minimal + "\n" +
 		soloWorkflow +
 		desktopRule() + " server_status {help:true} gives a call card."

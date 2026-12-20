@@ -81,3 +81,29 @@ func TestClientCalls(t *testing.T) {
 		t.Errorf("the error shows the token: %v", err)
 	}
 }
+
+func TestReactSendsOneEmojiOrClears(t *testing.T) {
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/setMessageReaction") {
+			t.Errorf("called %s", r.URL.Path)
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+	}))
+	defer srv.Close()
+	c := New("TOKEN", srv.URL)
+	if err := c.React(context.Background(), 42, 7, "👀"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.React(context.Background(), 42, 7, ""); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := json.Marshal(bodies[0]["reaction"])
+	second, _ := json.Marshal(bodies[1]["reaction"])
+	if string(first) != `[{"emoji":"👀","type":"emoji"}]` || string(second) != "[]" || bodies[0]["message_id"] != float64(7) {
+		t.Fatalf("bodies = %v", bodies)
+	}
+}

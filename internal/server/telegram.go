@@ -48,6 +48,7 @@ type telegramAPI interface {
 	Updates(ctx context.Context, offset int64, wait time.Duration) ([]telegram.Update, error)
 	Send(ctx context.Context, chatID int64, text string) error
 	Typing(ctx context.Context, chatID int64) error
+	React(ctx context.Context, chatID, messageID int64, emoji string) error
 	SetCommands(ctx context.Context, commands map[string]string, order []string) error
 	Download(ctx context.Context, fileID string, limit int64) ([]byte, error)
 }
@@ -227,9 +228,14 @@ func (b *telegramBridge) handle(m *telegram.Message) {
 			note := fmt.Sprintf("[The user sent a file over Telegram, %q (%d bytes); files other than images are not taken over Telegram.]", m.Document.FileName, m.Document.FileSize)
 			text = strings.TrimSpace(text + "\n" + note)
 		}
+	} else if note := mediaNote(m); note != "" {
+		text = strings.TrimSpace(text + "\n" + note)
 	}
 	if text == "" && len(images) == 0 {
 		return
+	}
+	if ctx := replyContext(m); ctx != "" {
+		text = ctx + "\n" + text
 	}
 	var err error
 	if len(images) > 0 {
@@ -239,7 +245,59 @@ func (b *telegramBridge) handle(m *telegram.Message) {
 	}
 	if err != nil {
 		b.reply(m.Chat.ID, "Not delivered: "+err.Error())
+		return
 	}
+	// 👀: it reached the chat. A refused reaction (an old client, a chat
+	// without them) changes nothing.
+	if err := b.api.React(b.ctx, m.Chat.ID, m.MessageID, "👀"); err != nil {
+		log.Debug().Err(err).Msg("telegram_react_failed")
+	}
+}
+
+// mediaNote says what a voice note, audio, video, round video, GIF or
+// sticker was, so it is not dropped without a word: only images are taken
+// over Telegram.
+func mediaNote(m *telegram.Message) string {
+	switch {
+	case m.Voice != nil:
+		return fmt.Sprintf("[The user sent a voice note (%ds); voice notes are not taken over Telegram: ask them to type it.]", m.Voice.Duration)
+	case m.VideoNote != nil:
+		return fmt.Sprintf("[The user sent a round video (%ds); videos are not taken over Telegram.]", m.VideoNote.Duration)
+	case m.Video != nil:
+		return fmt.Sprintf("[The user sent a video (%ds, %d bytes); videos are not taken over Telegram.]", m.Video.Duration, m.Video.FileSize)
+	case m.Audio != nil:
+		return fmt.Sprintf("[The user sent an audio file %q (%ds); audio is not taken over Telegram.]", m.Audio.FileName, m.Audio.Duration)
+	case m.Animation != nil:
+		return "[The user sent a GIF.]"
+	case m.Sticker != nil:
+		return strings.TrimSpace("[The user sent a sticker " + m.Sticker.Emoji + "]")
+	}
+	return ""
+}
+
+// replyContext quotes the message m answers, so "do this to that" keeps its
+// "that": "" when m is not a reply.
+func replyContext(m *telegram.Message) string {
+	r := m.ReplyTo
+	if r == nil {
+		return ""
+	}
+	said := strings.Join(strings.Fields(r.Text+" "+r.Caption), " ")
+	what := "a message"
+	switch {
+	case said != "":
+		if runes := []rune(said); len(runes) > 300 {
+			said = string(runes[:299]) + "…"
+		}
+		what = strconv.Quote(said)
+	case len(r.Photo) > 0 || r.Document != nil:
+		what = "a file"
+	}
+	whose := "their"
+	if r.From != nil && r.From.IsBot {
+		whose = "your"
+	}
+	return "(replying to " + whose + " message " + what + ")"
 }
 
 func (b *telegramBridge) saveImage(fileID string) (string, error) {
@@ -490,6 +548,8 @@ func (s *Server) newAgent() *agent.Agent {
 	ag := agent.New(model, agent.MCPConnector(url, token), a.Prompt, a.Steps(), path)
 	store := s.chat.store
 	ag.AfterStep = func() { ackUserMessages(store) }
+	mem := s.memoryStore()
+	ag.Memories = func() string { return mem.Brief(20) }
 	if a.APIKey == "" && a.BaseURL == "" {
 		console().Warn("Agent: no API key is set (agent.apiKey or MCP_CODER_AGENT_API_KEY); calls to %s will fail", a.ProviderName())
 	}
