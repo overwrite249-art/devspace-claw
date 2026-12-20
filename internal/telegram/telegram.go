@@ -101,9 +101,47 @@ type Message struct {
 
 // Update is one event from getUpdates.
 type Update struct {
-	UpdateID int64    `json:"update_id"`
-	Message  *Message `json:"message"`
+	UpdateID        int64            `json:"update_id"`
+	Message         *Message         `json:"message"`
+	EditedMessage   *Message         `json:"edited_message"`
+	MessageReaction *ReactionUpdated `json:"message_reaction"`
 }
+
+// Reaction is one reaction on a message: an emoji, a custom emoji or a paid star.
+type Reaction struct {
+	Type          string `json:"type"`
+	Emoji         string `json:"emoji"`
+	CustomEmojiID string `json:"custom_emoji_id"`
+}
+
+// ReactionUpdated is a user changing their reaction on a message.
+type ReactionUpdated struct {
+	Chat        Chat       `json:"chat"`
+	MessageID   int64      `json:"message_id"`
+	User        *User      `json:"user"`
+	Date        int64      `json:"date"`
+	OldReaction []Reaction `json:"old_reaction"`
+	NewReaction []Reaction `json:"new_reaction"`
+}
+
+// Emojis writes reactions as one string ("👍🔥"; ⭐ for a paid one).
+func Emojis(list []Reaction) string {
+	var b strings.Builder
+	for _, r := range list {
+		switch r.Type {
+		case "emoji":
+			b.WriteString(r.Emoji)
+		case "custom_emoji":
+			b.WriteString("(custom emoji)")
+		case "paid":
+			b.WriteString("⭐")
+		}
+	}
+	return b.String()
+}
+
+// AllowedUpdates are the updates the bridge reads: messages, their edits and reactions.
+var AllowedUpdates = []string{"message", "edited_message", "message_reaction"}
 
 // APIError is an answer with ok false.
 type APIError struct {
@@ -174,7 +212,7 @@ func (c *Client) Updates(ctx context.Context, offset int64, wait time.Duration) 
 	err := c.call(ctx, "getUpdates", map[string]any{
 		"offset":          offset,
 		"timeout":         int(wait / time.Second),
-		"allowed_updates": []string{"message"},
+		"allowed_updates": AllowedUpdates,
 	}, &out)
 	return out, err
 }
