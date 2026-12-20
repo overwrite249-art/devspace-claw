@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>mcp-coder chat</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/chat/chat.css">
+</head>
+<body>
+<div id="signin" class="signin" hidden>
+  <form id="signinForm" class="signin-box">
+    <div class="brand"><span class="logo" aria-hidden="true"></span><h1>mcp-coder</h1></div>
+    <p class="muted">Sign in with the password set at the PC.</p>
+    <label for="signinPassword">Password</label>
+    <input id="signinPassword" type="password" autocomplete="current-password" required>
+    <label id="signinCodeLabel" for="signinCode" hidden>Code from your authenticator app</label>
+    <input id="signinCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" hidden>
+    <button id="signinButton" class="primary" type="submit">Sign in</button>
+    <p id="signinError" class="error" role="alert" hidden></p>
+  </form>
+</div>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand"><span class="logo" aria-hidden="true"></span><h1>mcp-coder</h1></div>
+    <span id="conn" class="pill">connecting…</span>
+    <span class="spacer"></span>
+    <input id="search" class="search" type="search" placeholder="Search the chat" aria-label="Search the chat" spellcheck="false">
+    <button id="searchOpen" class="icon search-toggle" type="button" aria-label="Search the chat" aria-controls="search" aria-expanded="false" title="Search the chat">⌕</button>
+    <span id="searchCount" class="pill" hidden></span>
+    <button id="theme" class="icon word" type="button" aria-label="Theme: follows the system" title="Theme: follows the system">Auto</button>
+    <button id="notify" class="ghost notify" type="button" hidden title="Get a desktop notification when the agent writes"><span class="bell" aria-hidden="true"><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5V7.5a3.5 3.5 0 0 1 7 0v4l1 1h-9zM6.5 14.5h3"/></svg></span><span class="label">Enable notifications</span></button>
+    <button id="signout" class="ghost" type="button" hidden title="Sign this browser out of the chat">Sign out</button>
+    <button id="clear" class="icon" type="button" aria-label="Clear the chat" title="Clear the chat: deletes every message; the TODO list stays"><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.7 9h6.6l.7-9M6.7 7v4M9.3 7v4"/></svg></button>
+    <span class="divider" aria-hidden="true"></span>
+    <button id="dayStop" class="ghost danger day-stop" type="button" hidden title="End the day: new runs are held, every agent saves its notes and signs off, then the lead writes the hand-off">Stop for today…</button>
+    <button id="more" class="icon more-toggle" type="button" aria-label="More" title="More" aria-haspopup="true" aria-controls="moreMenu" aria-expanded="false"><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.4"/></svg></button>
+    <div id="moreMenu" class="more-menu" hidden><button id="agentsOpen" type="button" title="The agents in the room: make one lead or helper, or remove one">Agents…</button></div>
+    <button id="panelToggle" class="ghost panel-toggle" type="button" aria-controls="side" aria-expanded="false">TODO <span id="todoBadge" class="badge" hidden></span></button>
+  </header>
+
+  <button id="activity" class="activity" type="button" aria-controls="now" aria-expanded="false"><span class="dot idle"></span><span class="strip-text">…</span><span class="chev" aria-hidden="true">▴</span></button>
+
+  <aside id="now" class="now" tabindex="-1" aria-label="The machine now"></aside>
+  <div id="nowScrim" class="scrim" hidden></div>
+
+  <main class="chat" id="chat">
+    <section id="day" class="day-bar" aria-label="The day" hidden>
+      <span id="dayText" class="day-text"></span>
+      <button id="handoffShow" class="ghost small" type="button" hidden>Hand-off</button>
+      <button id="handoffCopy" class="ghost small" type="button" hidden title="Copy the hand-off: the prompt for the next day">Copy</button>
+      <button id="dayResume" class="ghost small" type="button" hidden title="Go on with the day: the held runs start; who signed off comes back with a join">Resume the day</button>
+    </section>
+    <nav id="chatTabs" class="chat-tabs" role="tablist" hidden>
+      <button id="tabMain" class="ctab active" role="tab" aria-selected="true" aria-controls="scroll" type="button" title="Your conversation with the lead, and the notices"><span id="tabMainLabel">You &amp; the lead</span> <span id="mainBadge" class="badge" hidden></span></button>
+      <button id="tabTeam" class="ctab" role="tab" aria-selected="false" aria-controls="scroll" tabindex="-1" type="button" title="What the agents say to each other">Between agents <span id="teamBadge" class="badge" hidden></span></button>
+    </nav>
+    <div class="scroll" id="scroll" tabindex="-1">
+      <button id="older" class="older" type="button" hidden>Load earlier messages</button>
+      <div id="log" class="log" role="log" aria-label="Conversation"></div>
+      <p id="emptyTab" class="empty small" hidden>Nothing between the agents yet. When the lead gives out work, what they say to each other shows here.</p>
+      <div id="empty" class="empty" hidden>
+        <h2>No messages yet</h2>
+        <p>Write to the agent below. It gets your message with its next tool call, within seconds while it is working or waiting for you.</p>
+        <p>Requests you want tracked belong on the TODO list: send them with <kbd>Ctrl</kbd>+<kbd>Enter</kbd> or the pin button.</p>
+      </div>
+      <button id="jump" class="jump" type="button" hidden>↓ <span id="jumpCount"></span></button>
+    </div>
+    <form id="composer" class="composer" autocomplete="off">
+      <div id="quote" class="quote" hidden><span id="quoteText"></span><button id="quoteClear" type="button" class="icon small" aria-label="Drop the quote" title="Drop the quote">×</button></div>
+      <div id="attachments" class="attachments" hidden></div>
+      <div class="compose-row" id="composeRow">
+        <select id="to" class="to-pick" aria-label="Send to" title="Who gets it (or start the message with @Name)" hidden></select>
+        <textarea id="input" rows="1" placeholder="Message the agent…" aria-label="Message"></textarea>
+        <button id="attach" class="icon pin" type="button" aria-label="Attach an image" title="Show the agent an image (or paste one, or drop it here)"><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7.5 8 12.5a3.2 3.2 0 0 1-4.5-4.5l5.3-5.3a2.1 2.1 0 0 1 3 3L6.5 11a1 1 0 0 1-1.5-1.5L10 4.5"/></svg></button>
+        <input id="attachFile" type="file" accept="image/*" multiple hidden>
+        <button id="sendTodo" class="icon pin" type="button" aria-label="Add as a TODO item" title="Add as a TODO item (Ctrl+Enter)"><svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h7M2.5 8h7M2.5 12h4M12 9.5v5M9.5 12h5"/></svg></button>
+        <button id="send" class="primary" type="submit" title="Send (Enter)">Send</button>
+      </div>
+      <div class="hint">Enter sends · Shift+Enter new line · Ctrl+Enter adds to the TODO list · paste or drop images · Markdown works</div>
+    </form>
+  </main>
+
+  <aside class="side" id="side" aria-label="TODO list, agents and workspaces">
+    <nav id="sideTabs" class="tabs" role="tablist">
+      <button id="tabTodo" class="tab active" role="tab" aria-selected="true" aria-controls="todoPane" type="button">TODO</button>
+      <button id="tabAgents" class="tab" role="tab" aria-selected="false" aria-controls="agentsPane" tabindex="-1" type="button" hidden>Agents</button>
+      <button id="tabRoots" class="tab" role="tab" aria-selected="false" aria-controls="rootsPane" tabindex="-1" type="button">Workspaces</button>
+      <button id="todoAddOpen" class="icon add-open" type="button" aria-label="Add a TODO item" aria-controls="todoForm" aria-expanded="false" title="Add a TODO item (or Ctrl+Enter in the composer)">+</button>
+      <button id="panelClose" class="icon close" type="button" aria-label="Close the panel" title="Close (Esc)">×</button>
+    </nav>
+    <section id="todoPane" class="pane" role="tabpanel" aria-labelledby="tabTodo">
+      <form id="todoForm" class="add-row" autocomplete="off" hidden>
+        <input id="todoInput" type="text" placeholder="Add a TODO item…" aria-label="New TODO item" maxlength="2000">
+        <button type="submit" class="primary small">Add</button>
+      </form>
+      <div id="todoList" class="todo-list"></div>
+      <p id="todoEmpty" class="muted" hidden>Nothing on the list. Add what you want done; the agent sees it and marks items as it works.</p>
+    </section>
+    <section id="agentsPane" class="pane" role="tabpanel" aria-labelledby="tabAgents" hidden>
+      <p class="muted">Agents that joined this chat by name. The lead (the first to join, unless you pick another) talks with you and gives the others their work. Your messages go to the lead unless you pick someone in the composer.</p>
+      <div id="agentList" class="agent-list"></div>
+    </section>
+    <section id="rootsPane" class="pane" role="tabpanel" aria-labelledby="tabRoots" hidden>
+      <p class="muted">Folders the agent may open. Changes apply at once and are saved to config.json; the agent cannot change them.</p>
+      <div id="rootList" class="root-list"></div>
+      <form id="rootForm" class="add-row" autocomplete="off">
+        <input id="rootInput" type="text" placeholder="/path/to/project" aria-label="Folder to allow" spellcheck="false">
+        <button type="submit" class="primary small">Allow</button>
+      </form>
+      <p id="rootError" class="error" hidden></p>
+      <div id="phones" class="phones" hidden>
+        <h3 class="pane-title">Phone sign-ins</h3>
+        <p id="phoneNote" class="muted"></p>
+        <div id="phoneLocked" hidden><p id="phoneLockedNote"></p><button id="phoneReopen" type="button">Reopen sign-in</button></div>
+        <div id="phoneList" class="root-list"></div>
+        <button id="phoneEndAll" type="button" hidden>Sign every phone out</button>
+        <form id="passwordForm" class="password-form" autocomplete="off">
+          <label id="passwordCurrentRow">Current password <input id="passwordCurrent" type="password" autocomplete="current-password"></label>
+          <label>New password (12 characters or more) <input id="passwordNew" type="password" autocomplete="new-password" minlength="12" required></label>
+          <button id="passwordSave" type="submit">Set the chat password</button>
+        </form>
+      </div>
+    </section>
+  </aside>
+</div>
+<dialog id="dayDialog" class="msg-dialog day-dialog" aria-labelledby="dayDialogTitle">
+  <div class="msg-dialog-head"><span id="dayDialogTitle">Stop for today</span><button id="dayDialogClose" type="button" class="icon small" aria-label="Close" title="Close (Esc)">×</button></div>
+  <div class="day-form">
+    <p id="dayDialogText" tabindex="-1"></p>
+    <div class="day-buttons"><button id="dayNo" type="button" class="ghost">Cancel</button><button id="dayYes" type="button" class="ghost danger"></button></div>
+  </div>
+</dialog>
+<dialog id="msgDialog" class="msg-dialog" aria-labelledby="msgDialogTitle">
+  <div class="msg-dialog-head"><span id="msgDialogTitle"></span><button id="msgDialogClose" type="button" class="icon small" aria-label="Close" title="Close">×</button></div>
+  <div id="msgDialogBody" class="bubble"></div>
+</dialog>
+<dialog id="todoConfirm" class="msg-dialog confirm-dialog" aria-labelledby="todoConfirmTitle">
+  <form method="dialog">
+    <p id="todoConfirmTitle">Put this message on the TODO list?</p>
+    <p id="todoConfirmText" class="confirm-text"></p>
+    <div class="confirm-buttons"><button type="submit" value="cancel">Cancel</button><button type="submit" value="add" class="primary small" autofocus>Add</button></div>
+  </form>
+</dialog>
+<div id="toast" class="toast" hidden></div>
+<p id="status" class="sr-only" role="status"></p>
+<script src="/chat/chat.js"></script>
+</body>
+</html>

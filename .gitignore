@@ -1,0 +1,28 @@
+# Binaries and downloaded connectors
+/mcp-coder
+*.exe
+/tools/
+
+# Build output
+build/
+
+# Runtime config/state (user-specific)
+.mcp-coder/
+.mcp-coder-state/
+auth.json
+
+# Local-only agent skills. Listed here on purpose, in the open, so `git add -A`
+# skips them; the tools still show and read the folder. .githooks/pre-commit
+# also refuses a forced add (enable it with `make hooks`).
+.skills/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+Thumbs.db
+.DS_Store

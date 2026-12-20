@@ -1,0 +1,8 @@
+#!/bin/sh
+# Refuses a commit that contains the local-only .skills/ folder. .gitignore
+# already keeps `git add -A` away from it; this also catches `git add -f`.
+if git diff --cached --name-only | grep -q -E '^\.skills(/|$)'; then
+  echo "commit blocked: .skills/ is local-only and must not be committed." >&2
+  echo "unstage it with: git restore --staged .skills" >&2
+  exit 1
+fi
