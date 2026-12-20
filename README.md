@@ -69,7 +69,7 @@ Message the bot: it answers strangers with nothing but their Telegram user id. A
 mcp-coder config set telegram.allowedUsers 123456789
 ```
 
-Now everything you write to the bot is a chat message from you, and everything the agent says in the chat comes back to Telegram. Photos are passed on as chat images (the agent sees them with `chat {image: N}`).
+Now everything you write to the bot is a chat message from you, and everything the agent says in the chat comes back to Telegram. Photos are passed on as chat images (the agent sees them with `chat {image: N}`). A reply keeps what it answers (`(replying to your message "…")`), voice notes, videos, audio, GIFs and stickers arrive as a short note instead of being dropped, and every delivered message gets a 👀 reaction so you can see it reached the chat.
 
 **3. Claw mode: let the server answer by itself.** Pick a model and switch the built-in agent on:
 
@@ -140,6 +140,7 @@ A session opens one of the configured roots as a workspace. Every later call car
 | `mcp_call` | Call a tool of another MCP server on this machine (loopback only) and get its content back unchanged, images included; the token and port/url come from a workspace file (`configFile`), so they never travel in the call. Without `tool` it lists the server's tools |
 | `chat` | Talk with the user: `say` posts a message (to the page, the terminal and Telegram), `ack`/`acks` mark messages read, `wait` blocks up to 60 s for the next message or the end of a background job, `history`, `message` and `image` read back |
 | `todo` | The TODO list shared with the user: `add` items, `set` an item's status (`pending`, `working`, `done`), text or note, `remove` items, all in one call; with none of them it lists the items |
+| `memory` | Long-term notes that outlive sessions (`memory.json` in the state folder): with no arguments it lists them, pinned first (`query`: every word must match, `tag`); `save` adds one (`tags`, `pinned`; `id` updates that note instead); `forget` deletes one. A fresh memory starts with a pinned note on how to run the Telegram loop, and the built-in agent sees the pinned and recent notes in its system prompt |
 | `json_query`, `code_stats`, `ast_grep` | Wrappers for `jq`, `tokei` and `ast-grep` when installed |
 
 `toolMode: minimal` leaves out `grep`, `glob`, `ls`, `json_query`, `code_stats` and `ast_grep`, so search goes through the shell. The tool names are fixed and short; there is no alternative naming scheme.
@@ -487,7 +488,8 @@ mcp_coder/
 │   ├── chat/          The chat log: append-only JSONL, cursors, waiting
 │   ├── chatauth/      Signing a phone in to the chat: argon2id password, TOTP, sessions, limits
 │   ├── tools/         read, write, edit, grep, glob, ls, remove, bash, jobs, journal, engines
-│   ├── telegram/      Telegram Bot API client (long poll, send, photos)
+│   ├── telegram/      Telegram Bot API client (long poll, send, photos, reactions)
+│   ├── memory/        the agent's long-term notes (memory.json)
 │   ├── tunnel/        Finds, fetches and runs cloudflared
 │   ├── ui/            Terminal styling shared by every CLI screen
 │   ├── version/       Version stamped in at build time

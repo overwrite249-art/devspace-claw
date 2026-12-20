@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,9 +19,10 @@ import (
 
 // fakeTelegram records what the bridge sends.
 type fakeTelegram struct {
-	mu     sync.Mutex
-	sent   map[int64][]string
-	typing int
+	mu        sync.Mutex
+	sent      map[int64][]string
+	typing    int
+	reactions []string
 }
 
 func (f *fakeTelegram) Me(context.Context) (telegram.User, error) {
@@ -42,6 +44,12 @@ func (f *fakeTelegram) Send(_ context.Context, chatID int64, text string) error 
 func (f *fakeTelegram) Typing(context.Context, int64) error {
 	f.mu.Lock()
 	f.typing++
+	f.mu.Unlock()
+	return nil
+}
+func (f *fakeTelegram) React(_ context.Context, chatID, messageID int64, emoji string) error {
+	f.mu.Lock()
+	f.reactions = append(f.reactions, strconv.FormatInt(chatID, 10)+"/"+strconv.FormatInt(messageID, 10)+" "+emoji)
 	f.mu.Unlock()
 	return nil
 }
@@ -124,6 +132,91 @@ func TestTelegramBridgesTheChatBothWays(t *testing.T) {
 	again := newTelegramBridge(api, b.cfg, srv.chat.store, srv.cfg.StateDir)
 	if again.state.Sent < msgs[0].ID+1 || len(again.chats()) != 1 {
 		t.Errorf("the state after a restart: %+v", again.state)
+	}
+}
+
+func TestTelegramKeepsRepliesMediaAndAcksWhatItDelivered(t *testing.T) {
+	srv, _ := chatServer(t)
+	api := &fakeTelegram{}
+	b := newTelegramBridge(api, config.TelegramConfig{Token: "x:y", AllowedUsers: []int64{42}}, srv.chat.store, srv.cfg.StateDir)
+	b.ctx = context.Background()
+
+	reply := textMessage(42, 4200, "make it blue")
+	reply.MessageID = 9
+	reply.ReplyTo = &telegram.Message{MessageID: 8, From: &telegram.User{ID: 1, IsBot: true}, Text: "Here is  the\nlogo"}
+	voice := &telegram.Message{MessageID: 10, From: &telegram.User{ID: 42}, Chat: telegram.Chat{ID: 4200}, Voice: &telegram.Media{FileID: "v", Duration: 7}}
+	sticker := &telegram.Message{MessageID: 11, From: &telegram.User{ID: 42}, Chat: telegram.Chat{ID: 4200}, Sticker: &telegram.Media{Emoji: "🔥"}}
+	for _, m := range []*telegram.Message{reply, voice, sticker} {
+		b.handle(m)
+	}
+
+	msgs, _ := srv.chat.store.After(0, chat.FromUser, 10)
+	want := []string{
+		"(replying to your message \"Here is the logo\")\nmake it blue",
+		"[The user sent a voice note (7s); voice notes are not taken over Telegram: ask them to type it.]",
+		"[The user sent a sticker 🔥]",
+	}
+	if len(msgs) != len(want) {
+		t.Fatalf("the chat got %d messages: %+v", len(msgs), msgs)
+	}
+	for i, w := range want {
+		if msgs[i].Text != w {
+			t.Errorf("message %d = %q, want %q", i, msgs[i].Text, w)
+		}
+	}
+	api.mu.Lock()
+	reactions := strings.Join(api.reactions, ",")
+	api.mu.Unlock()
+	if reactions != "4200/9 👀,4200/10 👀,4200/11 👀" {
+		t.Errorf("reactions = %q", reactions)
+	}
+}
+
+func TestReplyContext(t *testing.T) {
+	long := strings.Repeat("a", 400)
+	for _, c := range []struct {
+		name string
+		m    *telegram.Message
+		want string
+	}{
+		{"not a reply", &telegram.Message{Text: "hi"}, ""},
+		{"to the user's own photo", &telegram.Message{ReplyTo: &telegram.Message{From: &telegram.User{ID: 42}, Photo: []telegram.PhotoSize{{FileID: "p"}}}}, "(replying to their message a file)"},
+		{"to an empty message", &telegram.Message{ReplyTo: &telegram.Message{}}, "(replying to their message a message)"},
+		{"long text is cut", &telegram.Message{ReplyTo: &telegram.Message{Caption: long}}, "(replying to their message \"" + strings.Repeat("a", 299) + "…\")"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := replyContext(c.m); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestMemoryToolSavesListsUpdatesAndForgets(t *testing.T) {
+	_, session := chatServer(t)
+	list := callTool(t, session, "memory", map[string]any{}, nil)
+	if res := resultText(list); !strings.Contains(res, "m_telegram_loop") || !strings.Contains(res, "chat {wait: 60}") {
+		t.Fatalf("a fresh memory lists %q", res)
+	}
+	saved := resultText(callTool(t, session, "memory", map[string]any{"save": "User likes dark themes", "tags": []string{"prefs"}}, nil))
+	id := regexp.MustCompile(`m_[0-9a-f]+`).FindString(saved)
+	if !strings.HasPrefix(saved, "Saved ") || id == "" {
+		t.Fatalf("save answered %q", saved)
+	}
+	if res := resultText(callTool(t, session, "memory", map[string]any{"query": "dark", "tag": "prefs"}, nil)); !strings.Contains(res, id) {
+		t.Fatalf("query answered %q", res)
+	}
+	if res := resultText(callTool(t, session, "memory", map[string]any{"id": id, "save": "User likes dark themes, no purple", "pinned": true}, nil)); !strings.HasPrefix(res, "Updated "+id+" (pinned).") {
+		t.Fatalf("update answered %q", res)
+	}
+	if res := callTool(t, session, "memory", map[string]any{"save": "x", "forget": id}, nil); !res.IsError {
+		t.Fatal("save and forget in one call was accepted")
+	}
+	if res := resultText(callTool(t, session, "memory", map[string]any{"forget": id}, nil)); !strings.HasPrefix(res, "Forgot "+id+".") {
+		t.Fatalf("forget answered %q", res)
+	}
+	if res := callTool(t, session, "memory", map[string]any{"forget": id}, nil); !res.IsError {
+		t.Fatal("forgetting twice succeeded")
 	}
 }
 

@@ -228,3 +228,21 @@ func TestAModelErrorSaysTheStatus(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestTheSystemPromptCarriesTheMemories(t *testing.T) {
+	a := New(&scripted{}, connectTo(&fakeSession{}), "call me bro", 10, "")
+	if got := a.system("server rules"); strings.Contains(got, "memories") {
+		t.Fatalf("no Memories func, yet the prompt has some:\n%s", got)
+	}
+	a.Memories = func() string { return "Your saved memories:\n[m_1] likes dark themes" }
+	got := a.system("server rules")
+	for _, want := range []string{"call me bro", "server rules", "[m_1] likes dark themes"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the system prompt lacks %q", want)
+		}
+	}
+	a.Memories = func() string { return "  " }
+	if got := a.system(""); strings.HasSuffix(got, "\n\n") {
+		t.Error("an empty memory left a blank section")
+	}
+}

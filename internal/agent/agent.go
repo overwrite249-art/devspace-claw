@@ -144,6 +144,9 @@ type Agent struct {
 	// AfterStep runs after each round of tool calls: the server acknowledges
 	// the user messages that rode on the tool answers meanwhile.
 	AfterStep func()
+	// Memories, when set, gives the pinned and recent long-term notes, added
+	// to the system prompt of every answer.
+	Memories func() string
 
 	mu      sync.Mutex
 	history []Turn
@@ -342,6 +345,11 @@ func (a *Agent) system(instructions string) string {
 	}
 	if i := strings.TrimSpace(instructions); i != "" {
 		parts = append(parts, "The MCP server's instructions:\n"+i)
+	}
+	if a.Memories != nil {
+		if m := strings.TrimSpace(a.Memories()); m != "" {
+			parts = append(parts, m)
+		}
 	}
 	return strings.Join(parts, "\n\n")
 }
