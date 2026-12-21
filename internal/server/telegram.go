@@ -49,7 +49,7 @@ type telegramAPI interface {
 	Send(ctx context.Context, chatID int64, text string) error
 	Typing(ctx context.Context, chatID int64) error
 	React(ctx context.Context, chatID, messageID int64, emoji string) error
-	SetCommands(ctx context.Context, commands map[string]string, order []string) error
+	ClearCommands(ctx context.Context) error
 	Download(ctx context.Context, fileID string, limit int64) ([]byte, error)
 }
 
@@ -117,7 +117,8 @@ func (b *telegramBridge) start() {
 		log.Warn().Err(err).Msg("telegram_token_refused")
 	} else {
 		b.username = me.Username
-		_ = b.api.SetCommands(b.ctx, telegramCommands, telegramCommandOrder)
+		// No "/" command menu (the user doesn't want it); the commands still work when typed.
+		_ = b.api.ClearCommands(b.ctx)
 	}
 	b.wg.Add(3)
 	go func() { defer b.wg.Done(); b.pollLoop() }()
@@ -139,8 +140,6 @@ var telegramCommands = map[string]string{
 	"id":     "Your Telegram user id",
 	"help":   "What this bot does",
 }
-
-var telegramCommandOrder = []string{"new", "stop", "status", "id", "help"}
 
 func (b *telegramBridge) pollLoop() {
 	backoff := time.Second

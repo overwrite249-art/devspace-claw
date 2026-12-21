@@ -246,13 +246,9 @@ func (c *Client) Typing(ctx context.Context, chatID int64) error {
 	return c.call(ctx, "sendChatAction", map[string]any{"chat_id": chatID, "action": "typing"}, nil)
 }
 
-// SetCommands sets the bot's command menu.
-func (c *Client) SetCommands(ctx context.Context, commands map[string]string, order []string) error {
-	list := make([]map[string]string, 0, len(order))
-	for _, name := range order {
-		list = append(list, map[string]string{"command": name, "description": commands[name]})
-	}
-	return c.call(ctx, "setMyCommands", map[string]any{"commands": list}, nil)
+// ClearCommands removes the bot's "/" command menu. Typed commands still work.
+func (c *Client) ClearCommands(ctx context.Context) error {
+	return c.call(ctx, "deleteMyCommands", map[string]any{}, nil)
 }
 
 // Download fetches a file the bot received, up to limit bytes.
