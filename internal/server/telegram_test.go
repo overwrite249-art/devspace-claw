@@ -23,6 +23,7 @@ type fakeTelegram struct {
 	sent      map[int64][]string
 	typing    int
 	reactions []string
+	cleared   int // ClearCommands calls
 }
 
 func (f *fakeTelegram) Me(context.Context) (telegram.User, error) {
@@ -53,7 +54,12 @@ func (f *fakeTelegram) React(_ context.Context, chatID, messageID int64, emoji s
 	f.mu.Unlock()
 	return nil
 }
-func (f *fakeTelegram) SetCommands(context.Context, map[string]string, []string) error { return nil }
+func (f *fakeTelegram) ClearCommands(context.Context) error {
+	f.mu.Lock()
+	f.cleared++
+	f.mu.Unlock()
+	return nil
+}
 func (f *fakeTelegram) Download(context.Context, string, int64) ([]byte, error) {
 	return nil, nil
 }
@@ -76,6 +82,20 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestTelegramStartClearsTheCommandMenu(t *testing.T) {
+	srv, _ := chatServer(t)
+	api := &fakeTelegram{}
+	b := newTelegramBridge(api, config.TelegramConfig{Token: "x:y", AllowedUsers: []int64{42}}, srv.chat.store, srv.cfg.StateDir)
+	b.start()
+	defer b.stop()
+	api.mu.Lock()
+	cleared := api.cleared
+	api.mu.Unlock()
+	if cleared != 1 {
+		t.Fatalf("start cleared the command menu %d times, want 1", cleared)
 	}
 }
 
